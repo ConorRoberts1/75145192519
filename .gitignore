@@ -1,0 +1,18 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Data (downloaded / generated, not committed)
+data/*.csv
+data/*.db
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
