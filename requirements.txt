@@ -6,9 +6,6 @@ pydantic==2.14.4
 # LLM client (OpenAI-compatible, pointed at a local Ollama server)
 openai==3.72.0
 
-# Data ingestion
-pandas==3.1.2
-
 # Testing
 pytest==9.2.0
 pytest-cov==7.1.0
