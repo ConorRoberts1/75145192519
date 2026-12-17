@@ -104,15 +104,18 @@ class MovieAgent:
 
     def _understand(self, message: str) -> ParsedQuery:
         query = parse_query(message)
-        # Specific enough: a movie title, or a recommendation with a genre or year.
-        if query.intent == Intent.MOVIE_INFO or query.genre or query.year:
+        if query.intent == Intent.MOVIE_INFO:
             return query
 
-        # The whole message might just be a title, e.g. "Star Wars".
-        if query.intent == Intent.UNKNOWN:
-            title = message.strip(" \"'?!.")
-            if self._repository.find_by_title(title):
-                return ParsedQuery(Intent.MOVIE_INFO, title=title)
+        # The whole message might just be a title, e.g. "Star Wars". Checked before the
+        # genre and year, so "2001: A Space Odyssey" isn't read as "movies from 2001".
+        title = message.strip(" \"'?!.")
+        if self._repository.find_by_title(title):
+            return ParsedQuery(Intent.MOVIE_INFO, title=title)
+
+        # Specific enough: a recommendation with a genre or year.
+        if query.genre or query.year:
+            return query
 
         # The rules found nothing specific (e.g. "recommend a harry potter film"),
         # so ask the LLM, keeping the rules' answer if the LLM can't do better.
@@ -176,9 +179,13 @@ class MovieAgent:
             movies = self._repository.search(genre=genre, title=title, limit=count)
             if movies:
                 kind = f"{genre.lower()} movies" if genre else "movies"
+                if year > DATASET_LAST_YEAR:
+                    reason = f": my data covers movies released up to {DATASET_LAST_YEAR}"
+                else:
+                    reason = " in my data"  # e.g. 1915: no popular movies from that year
                 note = (
-                    f"I couldn't find any {kind} from {year}: my data covers movies released up to "
-                    f"{DATASET_LAST_YEAR}. Here are the best-rated {kind} from any year instead."
+                    f"I couldn't find any {kind} from {year}{reason}. "
+                    f"Here are the best-rated {kind} from any year instead."
                 )
                 # Ask the LLM the question we can answer, so it isn't confused by the year.
                 reply = self._reply(

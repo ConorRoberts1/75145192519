@@ -58,6 +58,17 @@ def test_bare_title_is_treated_as_movie_info(repository):
     assert len(llm.calls) == 1  # only the answer: no LLM parsing was needed
 
 
+def test_bare_title_containing_a_year_is_not_read_as_that_year():
+    odyssey = make_movie(6, "2001: A Space Odyssey", 1968, ("Science Fiction",))
+    shrek = make_movie(7, "Shrek", 2001, ("Comedy",))
+    repository = FakeMovieRepository([odyssey, shrek])
+
+    reply = MovieAgent(repository, FakeLLMClient()).ask("2001: A Space Odyssey")
+
+    assert reply.intent == Intent.MOVIE_INFO
+    assert titles(reply) == ["2001: A Space Odyssey"]
+
+
 # --- Recommendations ----------------------------------------------------------
 
 
@@ -84,6 +95,14 @@ def test_recommend_for_year_after_dataset_explains_and_suggests_any_year(reposit
     assert reply.answer.endswith("Try Inception and Mad Max: Fury Road.")
     _, user_message = llm.calls[0]
     assert "2020" not in user_message  # the LLM is asked a question it can answer
+
+
+def test_recommend_for_year_before_dataset_does_not_blame_the_end_date(repository):
+    reply = MovieAgent(repository, FakeLLMClient(fail=True)).ask("recommend action movies from 1915")
+
+    assert reply.answer.startswith("I couldn't find any action movies from 1915 in my data.")
+    assert "2017" not in reply.answer
+    assert titles(reply) == ["Inception", "Mad Max: Fury Road"]
 
 
 def test_recommend_tells_llm_how_the_movies_were_chosen(repository):

@@ -273,7 +273,7 @@ data/             The dataset CSVs and movies.db go here (not committed)
 ## Testing
 
 ```bash
-pytest                                       # 91 tests, under a second
+pytest                                       # 93 tests, under a second
 pytest --cov=app --cov-report=term-missing   # with coverage (98%)
 ```
 
