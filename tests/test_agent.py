@@ -102,8 +102,9 @@ def test_recommend_answer_missing_a_movie_is_replaced_with_plain_answer(reposito
     reply = MovieAgent(repository, llm).ask("recommend action movies")
 
     assert reply.answer.startswith("Here are the best-rated movies by genre (Action):")
-    assert "Mad Max: Fury Road" in reply.answer
+    assert "2. Mad Max: Fury Road (2015), rated 7.2/10" in reply.answer
     assert "Big" not in reply.answer
+    assert "Overview of" not in reply.answer  # the plain list stays short
 
 
 def test_recommend_with_no_matches_at_all(repository):
