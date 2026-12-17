@@ -1,6 +1,6 @@
 import pytest
 
-from app.parser import Intent, ParsedQuery, parse_query
+from app.parser import Intent, ParsedQuery, find_count, parse_query
 
 
 @pytest.mark.parametrize(
@@ -32,3 +32,20 @@ from app.parser import Intent, ParsedQuery, parse_query
 )
 def test_parse_query(text, expected):
     assert parse_query(text) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("recommend me the highest rated harry potter film", 1),  # singular
+        ("suggest a war movie", 1),
+        ("recommend 3 comedy movies", 3),  # a number
+        ("recommend two harry potter films", 2),  # a number word
+        ("top ten films", 10),
+        ("give me 50 movies", 10),  # capped
+        ("recommend action movies from 2020", 5),  # the year is not a count
+        ("what should i watch tonight", 5),  # default
+    ],
+)
+def test_find_count(text, expected):
+    assert find_count(text) == expected

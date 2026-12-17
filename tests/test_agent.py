@@ -107,6 +107,33 @@ def test_recommend_answer_missing_a_movie_is_replaced_with_plain_answer(reposito
     assert "Overview of" not in reply.answer  # the plain list stays short
 
 
+def test_recommend_one_movie_when_user_asks_for_one(repository):
+    llm = FakeLLMClient("Inception is the one to watch.")
+
+    reply = MovieAgent(repository, llm).ask("recommend the best action movie")
+
+    assert titles(reply) == ["Inception"]
+    system_prompt, _ = llm.calls[0]
+    assert "recommend that one movie in one or two short sentences" in system_prompt
+    assert "numbered list" not in system_prompt
+
+
+def test_plain_answer_for_one_movie_when_llm_is_down(repository):
+    reply = MovieAgent(repository, FakeLLMClient(fail=True)).ask("recommend the best action movie")
+
+    assert reply.answer == "Here's the best-rated movie by genre (Action):\n1. Inception (2010), rated 8.1/10"
+
+
+def test_recommend_the_number_of_movies_asked_for(repository):
+    llm = FakeLLMClient()
+
+    reply = MovieAgent(repository, llm).ask("recommend 2 science fiction movies")
+
+    assert titles(reply) == ["Inception", "Star Wars"]
+    system_prompt, _ = llm.calls[0]
+    assert "numbered list with exactly 2 items" in system_prompt
+
+
 def test_recommend_with_no_matches_at_all(repository):
     reply = MovieAgent(repository, FakeLLMClient()).ask("recommend western movies")
 
@@ -155,6 +182,14 @@ def test_llm_title_words_are_ignored_unless_the_user_typed_them(repository):
     reply = MovieAgent(repository, llm).ask("recommend something good")
 
     assert len(reply.movies) == 5  # no title filter applied
+
+
+def test_llm_full_title_is_cut_down_to_the_words_the_user_typed(repository):
+    llm = FakeLLMClient('{"intent": "recommend", "title": "Star Wars: A New Hope", "genre": null, "year": null}', "Star Wars!")
+
+    reply = MovieAgent(repository, llm).ask("recommend the highest rated star wars film")
+
+    assert titles(reply) == ["Star Wars"]
 
 
 def test_vague_recommendation_still_works_when_llm_cannot_help(repository):
