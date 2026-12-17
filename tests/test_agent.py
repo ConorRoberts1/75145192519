@@ -73,7 +73,7 @@ def test_recommend_passes_every_matching_movie_to_llm(repository):
 
 
 def test_recommend_for_year_after_dataset_explains_and_suggests_any_year(repository):
-    llm = FakeLLMClient("Here are some great action movies.")
+    llm = FakeLLMClient("Try Inception and Mad Max: Fury Road.")
 
     reply = MovieAgent(repository, llm).ask("recommend action movies from 2020")
 
@@ -81,9 +81,29 @@ def test_recommend_for_year_after_dataset_explains_and_suggests_any_year(reposit
     assert titles(reply) == ["Inception", "Mad Max: Fury Road"]
     assert reply.answer.startswith("I couldn't find any action movies from 2020")
     assert "2017" in reply.answer
-    assert reply.answer.endswith("Here are some great action movies.")
+    assert reply.answer.endswith("Try Inception and Mad Max: Fury Road.")
     _, user_message = llm.calls[0]
     assert "2020" not in user_message  # the LLM is asked a question it can answer
+
+
+def test_recommend_tells_llm_how_the_movies_were_chosen(repository):
+    llm = FakeLLMClient()
+
+    MovieAgent(repository, llm).ask("recommend action movies from 2015")
+
+    system_prompt, _ = llm.calls[0]
+    assert "genre (Action) and release year (2015)" in system_prompt
+
+
+def test_recommend_answer_missing_a_movie_is_replaced_with_plain_answer(repository):
+    # The model kept one of our movies but swapped the other for one it remembered.
+    llm = FakeLLMClient("Watch Inception and Big.")
+
+    reply = MovieAgent(repository, llm).ask("recommend action movies")
+
+    assert reply.answer.startswith("Here are the best-rated movies by genre (Action):")
+    assert "Mad Max: Fury Road" in reply.answer
+    assert "Big" not in reply.answer
 
 
 def test_recommend_with_no_matches_at_all(repository):
@@ -108,13 +128,13 @@ def test_llm_failure_falls_back_to_plain_answer_with_the_facts(repository):
 
 
 def test_llm_understands_message_the_rules_cannot(repository):
-    llm = FakeLLMClient('{"intent": "recommend", "title": null, "genre": "Comedy", "year": null}', "Enjoy!")
+    llm = FakeLLMClient('{"intent": "recommend", "title": null, "genre": "Comedy", "year": null}', "Enjoy Inside Out!")
 
     reply = MovieAgent(repository, llm).ask("something to make me laugh")
 
     assert reply.intent == Intent.RECOMMEND
     assert titles(reply) == ["Inside Out"]
-    assert reply.answer == "Enjoy!"
+    assert reply.answer == "Enjoy Inside Out!"
 
 
 def test_llm_year_is_ignored_unless_the_user_typed_it(repository):

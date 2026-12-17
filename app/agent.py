@@ -51,8 +51,12 @@ Movie data:
 # Used to present recommendations. The movie data is the only source of facts.
 RECOMMEND_PROMPT = """You are a friendly movie assistant.
 The {count} movies below were looked up in a movie database to answer the user's message.
+They are the best-rated movies matching: {criteria}. Nothing else was checked.
 They ARE the recommendations. Using ONLY the facts given:
-- Start with one friendly sentence.
+- Start with one friendly sentence. If the user also asked for something the database cannot
+  check (such as a studio, an actor or a mood), be honest about it, for example:
+  "I can't search by studio, but here are some great fantasy movies:"
+- Never claim the movies match something that is not in their data.
 - Then write a numbered list with exactly {count} items: one per movie, in the order given,
   each with its title, year and one or two sentences about it.
 - Do not add movies, facts or opinions that are not in the data.
@@ -148,7 +152,7 @@ class MovieAgent:
     def _recommend(self, message: str, genre: str | None, year: int | None) -> AgentReply:
         movies = self._repository.search(genre=genre, year=year)
         if movies:
-            return self._reply(message, Intent.RECOMMEND, movies)
+            return self._reply(message, Intent.RECOMMEND, movies, criteria=describe_criteria(genre, year))
 
         # Nothing for that year (e.g. 2020: the data ends in 2017),
         # so say so and suggest the best movies from any year instead.
@@ -161,23 +165,46 @@ class MovieAgent:
                     f"{DATASET_LAST_YEAR}. Here are the best-rated {kind} from any year instead."
                 )
                 # Ask the LLM the question we can answer, so it isn't confused by the year.
-                reply = self._reply(f"Recommend the best {kind}.", Intent.RECOMMEND, movies)
+                reply = self._reply(
+                    f"Recommend the best {kind}.", Intent.RECOMMEND, movies, criteria=describe_criteria(genre, None)
+                )
                 return AgentReply(f"{note}\n\n{reply.answer}", reply.intent, reply.movies)
 
         return AgentReply("Sorry, I couldn't find any movies matching that.", Intent.RECOMMEND, ())
 
     # --- Step 3: write the reply --------------------------------------------
 
-    def _reply(self, message: str, intent: Intent, movies: list[Movie]) -> AgentReply:
+    def _reply(self, message: str, intent: Intent, movies: list[Movie], criteria: str = "") -> AgentReply:
         movie_data = "\n".join(f"{number}. {describe(movie)}" for number, movie in enumerate(movies, start=1))
+        heading = f"Here are the best-rated movies by {criteria}:" if criteria else "Here's what I found:"
+        plain_answer = f"{heading}\n{movie_data}"
         template = MOVIE_INFO_PROMPT if intent == Intent.MOVIE_INFO else RECOMMEND_PROMPT
         try:
-            prompt = template.format(count=len(movies), movie_data=movie_data)
+            prompt = template.format(count=len(movies), criteria=criteria, movie_data=movie_data)
             answer = self._llm.generate(prompt, message)
         except LLMError:
             logger.warning("LLM unavailable, answering with a plain template instead")
-            answer = "Here's what I found:\n" + movie_data
+            return AgentReply(plain_answer, intent, tuple(movies))
+
+        # Small models sometimes swap our movies for ones they remember.
+        # If a recommended movie is missing from the answer, don't trust the answer.
+        if intent == Intent.RECOMMEND:
+            missing = [movie.title for movie in movies if movie.title.lower() not in answer.lower()]
+            if missing:
+                logger.warning("LLM answer left out %s, using a plain answer instead", missing)
+                return AgentReply(plain_answer, intent, tuple(movies))
+
         return AgentReply(answer, intent, tuple(movies))
+
+
+def describe_criteria(genre: str | None, year: int | None) -> str:
+    """How recommendations were chosen, e.g. "genre (Fantasy) and release year (2015)"."""
+    criteria = []
+    if genre:
+        criteria.append(f"genre ({genre})")
+    if year:
+        criteria.append(f"release year ({year})")
+    return " and ".join(criteria) or "rating"
 
 
 def describe(movie: Movie) -> str:
