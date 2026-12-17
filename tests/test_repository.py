@@ -92,6 +92,16 @@ def test_search_ignores_movies_with_too_few_votes(repo):
     assert titles == ["Inside Out", "Mad Max: Fury Road"]
 
 
+def test_search_by_words_in_title(repo):
+    titles = [movie.title for movie in repo.search(title="batman")]
+
+    assert titles == ["Batman", "Batman"]
+
+
+def test_search_by_title_and_year(repo):
+    assert [movie.year for movie in repo.search(title="Batman", year=1989)] == [1989]
+
+
 def test_search_respects_limit(repo):
     assert len(repo.search(genre="Action", limit=2)) == 2
 

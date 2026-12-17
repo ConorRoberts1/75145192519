@@ -23,6 +23,7 @@ SEARCH_SQL = """
     JOIN ratings r ON r.movie_id = m.id
     WHERE r.vote_count >= :min_votes
       AND (:year IS NULL OR m.year = :year)
+      AND (:title IS NULL OR m.title LIKE '%' || :title || '%')
       AND (:genre IS NULL OR m.id IN (
             SELECT mg.movie_id
             FROM movie_genres mg
@@ -48,8 +49,13 @@ class MovieRepository(ABC):
         """
 
     @abstractmethod
-    def search(self, genre: str | None = None, year: int | None = None, limit: int = 5) -> list[Movie]:
-        """Return the highest-rated movies matching every filter given."""
+    def search(
+        self, genre: str | None = None, year: int | None = None, title: str | None = None, limit: int = 5
+    ) -> list[Movie]:
+        """Return the highest-rated movies matching every filter given.
+
+        title matches any movie whose title contains it, e.g. "harry potter".
+        """
 
 
 class SqliteMovieRepository(MovieRepository):
@@ -81,8 +87,10 @@ class SqliteMovieRepository(MovieRepository):
                 return None
             return self._load_movie(conn, row["id"])
 
-    def search(self, genre: str | None = None, year: int | None = None, limit: int = 5) -> list[Movie]:
-        params = {"min_votes": MIN_VOTE_COUNT, "genre": genre, "year": year, "limit": limit}
+    def search(
+        self, genre: str | None = None, year: int | None = None, title: str | None = None, limit: int = 5
+    ) -> list[Movie]:
+        params = {"min_votes": MIN_VOTE_COUNT, "genre": genre, "year": year, "title": title, "limit": limit}
         with closing(get_connection(self._db_path)) as conn:
             rows = conn.execute(SEARCH_SQL, params).fetchall()
             return [self._load_movie(conn, row["id"]) for row in rows]

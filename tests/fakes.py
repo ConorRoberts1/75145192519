@@ -29,11 +29,15 @@ class FakeMovieRepository(MovieRepository):
     def find_by_title(self, title: str) -> Movie | None:
         return next((movie for movie in self._movies if movie.title.lower() == title.strip().lower()), None)
 
-    def search(self, genre: str | None = None, year: int | None = None, limit: int = 5) -> list[Movie]:
+    def search(
+        self, genre: str | None = None, year: int | None = None, title: str | None = None, limit: int = 5
+    ) -> list[Movie]:
         matches = [
             movie
             for movie in self._movies
-            if (genre is None or genre in movie.genres) and (year is None or movie.year == year)
+            if (genre is None or genre in movie.genres)
+            and (year is None or movie.year == year)
+            and (title is None or title.lower() in movie.title.lower())
         ]
         return sorted(matches, key=lambda movie: movie.vote_average, reverse=True)[:limit]
 

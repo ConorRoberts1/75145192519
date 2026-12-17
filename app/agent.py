@@ -26,13 +26,14 @@ HELP_MESSAGE = (
     "Try 'tell me about Inception' or 'recommend comedies from 2010'."
 )
 
-# Used when the rules cannot understand a message: the LLM turns it into JSON.
+# Used when the rules find nothing specific in a message: the LLM turns it into JSON.
 PARSE_PROMPT = f"""You extract search details from messages about movies.
 Reply with JSON only, in exactly this shape:
 {{"intent": "movie_info" or "recommend" or "unknown", "title": text or null, "genre": text or null, "year": number or null}}
 
 - "movie_info": the user asks about one specific movie (put its title in "title").
-- "recommend": the user wants movie suggestions.
+- "recommend": the user wants movie suggestions. If they name a series or words from
+  movie titles (e.g. "Harry Potter"), put those words in "title".
 - "unknown": the message is not about movies.
 - "genre" must be one of: {", ".join(sorted(KNOWN_GENRES))}, or null.
 """
@@ -53,9 +54,9 @@ RECOMMEND_PROMPT = """You are a friendly movie assistant.
 The {count} movies below were looked up in a movie database to answer the user's message.
 They are the best-rated movies matching: {criteria}. Nothing else was checked.
 They ARE the recommendations. Using ONLY the facts given:
-- Start with one friendly sentence. If the user also asked for something the database cannot
-  check (such as a studio, an actor or a mood), be honest about it, for example:
-  "I can't search by studio, but here are some great fantasy movies:"
+- Start with one friendly sentence. Only if the user also asked for something the database
+  cannot check (such as a studio, an actor or a mood), say so honestly in that sentence.
+  For example, if they asked for Disney movies: "I can't search by studio, but here are some great picks:"
 - Never claim the movies match something that is not in their data.
 - Then write a numbered list with exactly {count} items, one per movie, in the order given,
   each in the form "Title (year) - one short sentence about it".
@@ -89,22 +90,27 @@ class MovieAgent:
         if query.intent == Intent.MOVIE_INFO:
             return self._movie_info(message, query.title)
         if query.intent == Intent.RECOMMEND:
-            return self._recommend(message, query.genre, query.year)
+            return self._recommend(message, query.genre, query.year, query.title)
         return AgentReply(HELP_MESSAGE, Intent.UNKNOWN, ())
 
     # --- Step 1: understand the message -------------------------------------
 
     def _understand(self, message: str) -> ParsedQuery:
         query = parse_query(message)
-        if query.intent != Intent.UNKNOWN:
+        # Specific enough: a movie title, or a recommendation with a genre or year.
+        if query.intent == Intent.MOVIE_INFO or query.genre or query.year:
             return query
 
         # The whole message might just be a title, e.g. "Star Wars".
-        title = message.strip(" \"'?!.")
-        if self._repository.find_by_title(title):
-            return ParsedQuery(Intent.MOVIE_INFO, title=title)
+        if query.intent == Intent.UNKNOWN:
+            title = message.strip(" \"'?!.")
+            if self._repository.find_by_title(title):
+                return ParsedQuery(Intent.MOVIE_INFO, title=title)
 
-        return self._understand_with_llm(message)
+        # The rules found nothing specific (e.g. "recommend a harry potter film"),
+        # so ask the LLM, keeping the rules' answer if the LLM can't do better.
+        llm_query = self._understand_with_llm(message)
+        return query if llm_query.intent == Intent.UNKNOWN else llm_query
 
     def _understand_with_llm(self, message: str) -> ParsedQuery:
         """Ask the LLM to read the message, then check every field it returns."""
@@ -131,7 +137,9 @@ class MovieAgent:
         if intent == Intent.MOVIE_INFO and title:
             query = ParsedQuery(Intent.MOVIE_INFO, title=title)
         elif intent == Intent.RECOMMEND:
-            query = ParsedQuery(Intent.RECOMMEND, genre=genre, year=year)
+            if title and title.lower() not in message.lower():
+                title = None  # as with the year: only search for title words the user typed
+            query = ParsedQuery(Intent.RECOMMEND, title=title, genre=genre, year=year)
         else:
             query = ParsedQuery(Intent.UNKNOWN)
 
@@ -150,15 +158,15 @@ class MovieAgent:
             return AgentReply(answer, Intent.MOVIE_INFO, ())
         return self._reply(message, Intent.MOVIE_INFO, [movie])
 
-    def _recommend(self, message: str, genre: str | None, year: int | None) -> AgentReply:
-        movies = self._repository.search(genre=genre, year=year)
+    def _recommend(self, message: str, genre: str | None, year: int | None, title: str | None) -> AgentReply:
+        movies = self._repository.search(genre=genre, year=year, title=title)
         if movies:
-            return self._reply(message, Intent.RECOMMEND, movies, criteria=describe_criteria(genre, year))
+            return self._reply(message, Intent.RECOMMEND, movies, criteria=describe_criteria(genre, year, title))
 
         # Nothing for that year (e.g. 2020: the data ends in 2017),
         # so say so and suggest the best movies from any year instead.
         if year is not None:
-            movies = self._repository.search(genre=genre)
+            movies = self._repository.search(genre=genre, title=title)
             if movies:
                 kind = f"{genre.lower()} movies" if genre else "movies"
                 note = (
@@ -167,7 +175,7 @@ class MovieAgent:
                 )
                 # Ask the LLM the question we can answer, so it isn't confused by the year.
                 reply = self._reply(
-                    f"Recommend the best {kind}.", Intent.RECOMMEND, movies, criteria=describe_criteria(genre, None)
+                    f"Recommend the best {kind}.", Intent.RECOMMEND, movies, criteria=describe_criteria(genre, None, title)
                 )
                 return AgentReply(f"{note}\n\n{reply.answer}", reply.intent, reply.movies)
 
@@ -205,9 +213,11 @@ class MovieAgent:
         return "\n".join([heading, *lines])
 
 
-def describe_criteria(genre: str | None, year: int | None) -> str:
+def describe_criteria(genre: str | None, year: int | None, title: str | None = None) -> str:
     """How recommendations were chosen, e.g. "genre (Fantasy) and release year (2015)"."""
     criteria = []
+    if title:
+        criteria.append(f'title containing "{title}"')
     if genre:
         criteria.append(f"genre ({genre})")
     if year:

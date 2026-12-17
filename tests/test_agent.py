@@ -138,6 +138,34 @@ def test_llm_understands_message_the_rules_cannot(repository):
     assert reply.answer == "Enjoy Inside Out!"
 
 
+def test_vague_recommendation_asks_llm_for_title_words(repository):
+    # The rules see "recommend" but no genre or year, so the LLM is asked for more detail.
+    llm = FakeLLMClient('{"intent": "recommend", "title": "star wars", "genre": null, "year": null}', "Star Wars!")
+
+    reply = MovieAgent(repository, llm).ask("recommend me the highest rated star wars film")
+
+    assert titles(reply) == ["Star Wars"]
+    answer_prompt, _ = llm.calls[1]
+    assert 'title containing "star wars"' in answer_prompt
+
+
+def test_llm_title_words_are_ignored_unless_the_user_typed_them(repository):
+    llm = FakeLLMClient('{"intent": "recommend", "title": "Inception", "genre": null, "year": null}')
+
+    reply = MovieAgent(repository, llm).ask("recommend something good")
+
+    assert len(reply.movies) == 5  # no title filter applied
+
+
+def test_vague_recommendation_still_works_when_llm_cannot_help(repository):
+    llm = FakeLLMClient("not json")
+
+    reply = MovieAgent(repository, llm).ask("what should i watch tonight")
+
+    assert reply.intent == Intent.RECOMMEND
+    assert len(reply.movies) == 5  # best-rated movies overall
+
+
 def test_llm_year_is_ignored_unless_the_user_typed_it(repository):
     llm = FakeLLMClient('{"intent": "recommend", "title": null, "genre": "Science Fiction", "year": 1977}')
 
